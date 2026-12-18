@@ -56,3 +56,28 @@ test('owner schedules linked and manual jobs, approves conflicts, blocks time an
     assert.equal((await read(path)).status, 'Cancelled');
   } finally { store.close(); }
 });
+
+test('automatic drive estimates protect both neighboring appointments and recalculate after cancellation', async () => {
+  const { createSchedule } = await import('../server/schedule.mjs');
+  const store = localStore();
+  const schedule = createSchedule(store, {
+    locate: async address => address ? { lat: 33, lng: address === '10 Main St' ? -86 : -87 } : null,
+    drive: async (from, to) => from.lng === to.lng ? 0 : 45
+  });
+  const now = Date.now;
+  const job = { kind: 'appointment', name: 'Demo', service: 'Repair', duration: 60, travel: 0, status: 'Scheduled' };
+  const save = async data => schedule.save({ ...job, ...data, revision: (await schedule.read()).revision }, now);
+  const earlier = { start: '2026-12-18T09:00', address: '10 Main St' };
+  const later = { start: '2026-12-18T10:30', address: '20 Main St' };
+  try {
+    const second = await save(later);
+    await assert.rejects(save(earlier), { code: 'schedule_overlap' });
+    const first = await save({ ...earlier, override: true });
+    let { items } = await schedule.read();
+    assert.deepEqual(items.find(item => item.id === second.id).drive, { from: first.id, minutes: 45 });
+    await save({ ...first, status: 'Cancelled' });
+    ({ items } = await schedule.read());
+    assert.equal(items.find(item => item.id === second.id).drive, null);
+    await assert.rejects(save({ ...first, status: 'Scheduled' }), { code: 'schedule_overlap' });
+  } finally { store.close(); }
+});

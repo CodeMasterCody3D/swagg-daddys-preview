@@ -58,8 +58,8 @@ function validMedia(bytes, mime) {
 }
 
 // The adapter uses conditional writes, so rate limits and owner edits are safe across function instances.
-export function createApi({ store, invoices = null, routeMiles = drivingMiles, env = process.env, now = Date.now, lensReader = readGoogleVinPhoto, research = createVehicleResearch(), manualBrowser = createManualBrowser(), notifications = createPushService({store, env, now}) }) {
-  const schedule = createSchedule(store);
+export function createApi({ store, invoices = null, routeMiles = drivingMiles, scheduleRouting, env = process.env, now = Date.now, lensReader = readGoogleVinPhoto, research = createVehicleResearch(), manualBrowser = createManualBrowser(), notifications = createPushService({store, env, now}) }) {
+  const schedule = createSchedule(store, scheduleRouting);
   const invoiceStore = invoices || createInvoices({ store, now });
   async function throttle(key, limit, windowMs) {
     for (let attempt = 0; attempt < 6; attempt++) {

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { drivingMinutes, locateServiceAddress, parsePoint } from './route.mjs';
 
 export const statuses = ['New Request', 'Needs Scheduling', 'Scheduled', 'Confirmed', 'On My Way', 'In Progress', 'Waiting on Parts', 'Completed', 'Cancelled'];
 const legacy = ['New', 'Contacted', 'Scheduled', 'Scheduled', 'Scheduled', 'In progress', 'In progress', 'Completed', 'Cancelled'];
@@ -18,10 +19,27 @@ function minute(value) {
 
 function interval(item) {
   const start = minute(item.start);
-  return item.kind === 'block' ? [start, minute(item.end)] : [start - item.travel, start + item.duration];
+  return item.kind === 'block' ? [start, minute(item.end)] : [start - Math.max(item.travel, item.drive?.minutes ?? 0), start + item.duration];
 }
 
-export function createSchedule(store) {
+export function createSchedule(store, { locate = locateServiceAddress, drive = drivingMinutes } = {}) {
+  async function updateTravel(items, changedId) {
+    const jobs = items.filter(item => item.kind === 'appointment' && item.status !== 'Cancelled')
+      .sort((a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id));
+    const updated = new Map();
+    await Promise.all(jobs.map(async (job, index) => {
+      const previous = jobs[index - 1];
+      if (previous?.start.slice(0, 10) !== job.start.slice(0, 10)) {
+        if (job.drive) updated.set(job.id, { ...job, drive: null });
+        return;
+      }
+      if (job.id !== changedId && previous.id !== changedId && job.drive?.from === previous.id) return;
+      const minutes = previous.point && job.point ? await drive(previous.point, job.point) : null;
+      updated.set(job.id, { ...job, drive: { from: previous.id, minutes } });
+    }));
+    return items.map(item => updated.get(item.id) ?? item);
+  }
+
   async function read() {
     const entry = await store.get(key);
     return { items: entry?.value.items ?? [], revision: entry?.etag ?? null };
@@ -56,8 +74,8 @@ export function createSchedule(store) {
       item.notes = String(body.notes ?? '').slice(0, 4000);
     } else if (item.kind === 'appointment') {
       item.requestId = previous ? previous.requestId : body.requestId || null;
+      const request = item.requestId ? await store.get('requests/' + item.requestId) : null;
       if (item.requestId && !previous) {
-        const request = await store.get('requests/' + item.requestId);
         if (!request || request.value.deletedAt) reject('Work order unavailable.', 404);
         if (items.some(other => other.requestId === item.requestId)) reject('This work order already has an appointment.', 409);
       }
@@ -74,20 +92,32 @@ export function createSchedule(store) {
           (item.labor !== null && (!Number.isFinite(item.labor) || item.labor < 0))) reject('Enter valid repair minutes, travel minutes and labor price.');
       if (!statuses.includes(body.status)) reject('Choose a valid appointment status.');
       item.status = body.status;
+      const gps = request?.value.gps;
+      const gpsPoint = gps && item.address === request.value.location
+        ? parsePoint(gps.latitude + ',' + gps.longitude) : null;
+      item.point = gpsPoint ?? (previous?.address === item.address && previous.point
+        ? previous.point : item.status === 'Cancelled' ? null : await locate(item.address));
+      item.drive = previous?.drive ?? null;
       if (item.status === 'Completed') item.completedAt = previous?.completedAt ?? new Date(now()).toISOString();
     } else reject('Choose an appointment or unavailable time.');
 
-    const [start, end] = interval(item);
-    const prior = previous && interval(previous);
-    const changed = !prior || prior[0] !== start || prior[1] !== end || previous.status === 'Cancelled';
-    if (changed && item.status !== 'Cancelled' && body.override !== true && items.some(other => {
-      if (other.id === item.id || other.status === 'Cancelled') return false;
-      const [otherStart, otherEnd] = interval(other);
-      return start < otherEnd && otherStart < end;
-    })) reject('This time overlaps another appointment or unavailable time. Adjust the times or allow the overlap.', 409, 'schedule_overlap');
+    const candidate = [...items.filter(other => other.id !== item.id), item];
+    const updated = item.kind === 'appointment' ? await updateTravel(candidate, item.id) : candidate;
+    const original = new Map(items.map(entry => [entry.id, entry]));
+    for (const entry of updated) {
+      if (body.override === true || entry.status === 'Cancelled') continue;
+      const prior = original.get(entry.id);
+      const [start, end] = interval(entry);
+      if (prior && prior.status !== 'Cancelled' && interval(prior).every((value, i) => value === [start, end][i])) continue;
+      if (updated.some(other => {
+        if (other.id === entry.id || other.status === 'Cancelled') return false;
+        const [otherStart, otherEnd] = interval(other);
+        return start < otherEnd && otherStart < end;
+      })) reject('Repair time, travel time or unavailable time overlaps another booking. Adjust the times or allow the overlap.', 409, 'schedule_overlap');
+    }
 
-    await write([...items.filter(other => other.id !== item.id), item], revision);
-    return item;
+    await write(updated, revision);
+    return updated.find(entry => entry.id === item.id);
   }
 
   async function syncLegacy(requestId, status, now) {

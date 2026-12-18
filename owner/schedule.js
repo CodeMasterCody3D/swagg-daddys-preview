@@ -35,6 +35,7 @@ export function mountSchedule(host, { api, openRequest, openInvoice, onSaved }) 
   top.className = 'schedule-actions';
   const notice = create('p', '', host);
   notice.setAttribute('role', 'status');
+  create('p', 'Drive times are estimated between jobs on the same day. Enter a street address or use a work order with GPS. Allow extra time for traffic.', host);
   const calendar = create('div', '', host);
   const dashboard = create('div', '', host);
   dashboard.className = 'schedule-dashboard';
@@ -72,7 +73,7 @@ export function mountSchedule(host, { api, openRequest, openInvoice, onSaved }) 
         row.className = 'schedule-entry';
         const when = time.format(new Date(item.start + 'Z'));
         button(row, when + ' · ' + (item.name || 'Unavailable'), () => edit(item));
-        create('p', [item.kind === 'block' ? 'Until ' + item.end.replace('T', ' ') : [item.year, item.make, item.model].filter(Boolean).join(' '), item.service || item.notes, item.status].filter(Boolean).join(' · '), row);
+        create('p', [item.kind === 'block' ? 'Until ' + item.end.replace('T', ' ') : [item.year, item.make, item.model].filter(Boolean).join(' '), item.service || item.notes, item.status, item.drive ? (item.drive.minutes === null ? 'Drive time unavailable · use a manual buffer' : 'Estimated drive: ' + item.drive.minutes + ' min') : ''].filter(Boolean).join(' · '), row);
       }
     }
 
@@ -157,6 +158,7 @@ export function mountSchedule(host, { api, openRequest, openInvoice, onSaved }) 
     const block = item.kind === 'block';
     dialog.replaceChildren();
     create('h2', block ? 'Unavailable time' : item.id ? 'Edit appointment' : 'New appointment', dialog).id = 'schedule-editor-title';
+    if (item.drive) create('p', item.drive.minutes === null ? 'Drive time unavailable. Enter a manual travel buffer.' : 'Estimated drive from previous job: ' + item.drive.minutes + ' min. A larger manual buffer takes precedence.', dialog);
     const form = create('form', '', dialog);
     form.className = 'schedule-form';
     const definitions = block ? [['start', 'Unavailable from', 'datetime-local'], ['end', 'Unavailable until', 'datetime-local'], ['notes', 'Notes', 'textarea']] : fields;

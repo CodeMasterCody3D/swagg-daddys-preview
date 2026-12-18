@@ -22,13 +22,39 @@ export function mileageQuote(miles) {
   return { miles:shown, overMiles:over, feeCents:Math.round(over * PER_MILE_CENTS) };
 }
 
-export async function drivingMiles(from, to, { fetcher = fetch } = {}) {
+async function drivingRoute(from, to, fetcher) {
   const url = `https://router.project-osrm.org/route/v1/driving/${from.lng},${from.lat};${to.lng},${to.lat}?overview=false&alternatives=false`;
   try {
     const response = await fetcher(url, { redirect:'error', signal:AbortSignal.timeout(8000), headers:{ 'User-Agent':'SwaggDaddysOwner/1.0 (+https://swaggdaddys.com)' } });
     const data = await response.json();
     const meters = data?.routes?.[0]?.distance;
-    if (response.ok && data.code === 'Ok' && Number.isFinite(meters)) return { ...mileageQuote(meters / METERS_PER_MILE), source:'driving' };
+    if (response.ok && data.code === 'Ok' && Number.isFinite(meters)) return data.routes[0];
   } catch { /* fall through to the estimate */ }
+  return null;
+}
+
+export async function drivingMiles(from, to, { fetcher = fetch } = {}) {
+  const route = await drivingRoute(from, to, fetcher);
+  if (route) return { ...mileageQuote(route.distance / METERS_PER_MILE), source:'driving' };
   return { ...mileageQuote(straightMiles(from, to) * 1.25), source:'estimate' };
+}
+
+
+export async function drivingMinutes(from, to, { fetcher = fetch } = {}) {
+  const route = await drivingRoute(from, to, fetcher);
+  return Number.isFinite(route?.duration) && route.duration >= 0 ? Math.ceil(route.duration / 60) : null;
+}
+
+export async function locateServiceAddress(address, { fetcher = fetch } = {}) {
+  if (!/^\d+\s/.test(address)) return null;
+  const url = new URL('https://geocoding.geo.census.gov/geocoder/locations/onelineaddress');
+  url.search = new URLSearchParams({ address, benchmark: 'Public_AR_Current', format: 'json' });
+  try {
+    const result = await fetcher(url, { redirect: 'error', signal: AbortSignal.timeout(4000) });
+    if (!result.ok) return null;
+    const matches = (await result.json())?.result?.addressMatches;
+    if (matches?.length !== 1) return null;
+    const { x, y } = matches[0].coordinates;
+    return parsePoint(y.toFixed(7) + ',' + x.toFixed(7));
+  } catch { return null; }
 }
