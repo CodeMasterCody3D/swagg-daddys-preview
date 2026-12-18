@@ -1,3 +1,4 @@
+import { mountSchedule } from './schedule.js';
 import { mountVinScanner } from '../vin-controller.js';
 import { vinWidget } from '../vin-widget.js';
 import { mountAppUpdates } from './app-updates.js';
@@ -14,7 +15,7 @@ const apiBase = github ? (configuredOrigin ? configuredOrigin + '/api' : null) :
 function notice(message = '', error = false) { $('notice').textContent = message; $('notice').classList.toggle('error', error); }
 function show(id) { ['signin','inbox','unavailable'].forEach(name => $(name).hidden = name !== id); appUpdates.setSignedIn(id === 'inbox'); }
 function clearMedia() { objectUrls.forEach(url => URL.revokeObjectURL(url)); objectUrls = []; $('attachments').replaceChildren(); }
-function signedOut() { csrf = ''; items = []; active = null; next = null; clearMedia(); researchTools.reset(); manuals.reset(); invoices.reset(); invoiceList.reset(); ownerSection(false); $('cards').replaceChildren(); $('customer-dialog').close(); $('password').value = ''; show('signin'); }
+function signedOut() { csrf = ''; items = []; active = null; next = null; clearMedia(); researchTools.reset(); manuals.reset(); invoices.reset(); invoiceList.reset(); schedule.reset(); ownerSection(false); $('cards').replaceChildren(); $('customer-dialog').close(); $('password').value = ''; show('signin'); }
 async function api(path, options = {}) {
   const response = await fetch(apiBase + path, { ...options, credentials: 'same-origin', cache: 'no-store', headers: { ...(options.body ? { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf } : {}), ...options.headers } });
   const data = await response.json().catch(() => ({}));
@@ -25,16 +26,24 @@ function el(tag, value, className) { const node = document.createElement(tag); i
 const appUpdates = mountAppUpdates();
 const researchTools=mountVehicleResearch($('vehicle-research'),{api});
 function ownerSection(section=false) {
-  const selected = section === true ? 'tools' : section === 'invoices' ? 'invoices' : 'requests';
-  for (const [name, view] of [['requests','requests-view'],['tools','owner-tools'],['invoices','invoices-view']]) {
+  const selected = section === true ? 'tools' : ['invoices','schedule'].includes(section) ? section : 'requests';
+  for (const [name, view] of [['schedule','schedule-view'],['requests','requests-view'],['tools','owner-tools'],['invoices','invoices-view']]) {
     $(view).hidden = selected !== name;
     $(name + '-tab').setAttribute('aria-pressed', String(selected === name));
     $(name + '-tab').classList.toggle('secondary', selected !== name);
   }
+  if (selected === 'schedule') void schedule.refresh();
   if (selected !== 'tools') ownerScanner?.stop();
   if (selected === 'invoices') invoiceList.show(); else invoiceList.hide();
 }
 const invoices=mountInvoiceEditor({api,onSaved:()=>invoiceList.saved()});
+const schedule = mountSchedule($('schedule-view'), {
+  api,
+  openRequest(id) { ownerSection(false); void openCustomer(id); },
+  async openInvoice(id) { try { await invoices.open(await api('/requests/' + id)); } catch (error) { notice(error.message, true); } },
+  onSaved: () => load()
+});
+$('schedule-tab').addEventListener('click', () => ownerSection('schedule'));
 const invoiceList=mountInvoiceList({api,editor:invoices});
 const manuals=mountManuals($('manual-finder'),{api,apiBase,onShow:()=>ownerSection(true),onUnauthorized:()=>signedOut()});
 const vinHost=$('owner-vin-widget');
@@ -183,6 +192,17 @@ async function openCustomer(id) {
     }
     fact('Tools and repair references',jobTools(item));
     if(!item.deletedAt){const invoiceButton=el('button','Create or edit invoice','button secondary compact');invoiceButton.type='button';invoiceButton.addEventListener('click',()=>invoices.open(item));fact('Invoice',invoiceButton);}
+    if (!item.deletedAt) {
+      const scheduleButton = el('button', 'Schedule Job', 'button secondary compact');
+      scheduleButton.type = 'button';
+      scheduleButton.addEventListener('click', () => {
+        $('customer-dialog').close();
+        ownerSection('schedule');
+        void schedule.fromRequest(item);
+      });
+      fact('Schedule', scheduleButton);
+      if (item.appointmentStatus) fact('Appointment status', item.appointmentStatus);
+    }
     if(!item.deletedAt&&Number.isFinite(item.gps?.latitude)&&Number.isFinite(item.gps?.longitude))fact('Mileage',mileage(item));
     if(item.consentAt)fact('Service request disclosure accepted',shortDate(item.consentAt));
     $('update-form').hidden=Boolean(item.deletedAt); $('delete-request').hidden=Boolean(item.deletedAt); $('restore-request').hidden=!item.deletedAt; $('delete-confirmation').hidden=true;
@@ -219,7 +239,7 @@ async function openCustomer(id) {
 }
 $('login-form').addEventListener('submit', async event => {
   event.preventDefault(); $('sign-in-button').disabled = true; notice('Signing in…');
-  try { const data = await api('/login', { method:'POST', body:JSON.stringify({ username:$('username').value, password:$('password').value }) }); csrf = data.csrf; $('password').value = ''; await load(); }
+  try { const data = await api('/login', { method:'POST', body:JSON.stringify({ username:$('username').value, password:$('password').value }) }); csrf = data.csrf; ownerSection('schedule'); $('password').value = ''; await load(); }
   catch (error) { notice(error.message, true); }
   finally { $('sign-in-button').disabled = false; }
 });
@@ -259,7 +279,7 @@ async function init() {
   try {
     const health = await api('/health');
     if (!health.ready) { show('unavailable'); notice('Owner sign-in has not been activated yet.'); return; }
-    try { const auth = await api('/session'); csrf=auth.csrf; await load(); }
+    try { const auth = await api('/session'); csrf=auth.csrf; ownerSection('schedule'); await load(); }
     catch (error) { show('signin'); notice(error.message === 'Please sign in.' ? '' : error.message); }
   } catch { show('unavailable'); notice('Secure hosting is not connected yet.'); }
 }

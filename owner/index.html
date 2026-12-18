@@ -40,7 +40,7 @@
       <p class="small muted">Owner access only. There is no public account signup.</p>
     </section>
     <section id="inbox" hidden>
-      <nav class="owner-tabs" aria-label="Owner sections"><button id="requests-tab" type="button" class="button compact" aria-pressed="true" aria-controls="requests-view">Requests</button><button id="invoices-tab" type="button" class="button secondary compact" aria-pressed="false" aria-controls="invoices-view">Invoices</button><button id="tools-tab" type="button" class="button secondary compact" aria-pressed="false" aria-controls="owner-tools">Tools</button><button class="button secondary compact" id="sign-out" type="button">Sign out</button></nav>
+      <nav class="owner-tabs" aria-label="Owner sections"><button id="schedule-tab" type="button" class="button secondary compact" aria-pressed="false" aria-controls="schedule-view">Schedule</button><button id="requests-tab" type="button" class="button compact" aria-pressed="true" aria-controls="requests-view">Requests</button><button id="invoices-tab" type="button" class="button secondary compact" aria-pressed="false" aria-controls="invoices-view">Invoices</button><button id="tools-tab" type="button" class="button secondary compact" aria-pressed="false" aria-controls="owner-tools">Tools</button><button class="button secondary compact" id="sign-out" type="button">Sign out</button></nav>
       <section id="invoices-view" aria-labelledby="invoices-title" hidden>
         <div class="toolbar"><div><p class="eyebrow">BILLING</p><h2 id="invoices-title">Invoices</h2></div><div class="toolbar-actions"><button id="invoice-refresh" type="button" class="button secondary compact">Refresh invoices</button><button id="invoice-create" type="button" class="button compact">+ New invoice</button></div></div>
         <nav id="invoice-filters" class="invoice-filters" aria-label="Invoice status">
@@ -68,6 +68,7 @@
           <div id="vehicle-research"></div>
         </details>
       </section>
+      <section id="schedule-view" aria-label="Schedule" hidden><h2>Schedule</h2></section>
       <section id="requests-view" aria-label="Service requests">
       <div class="toolbar"><h2><span id="inbox-title">Service requests</span> <span id="count" class="count"></span></h2><div class="toolbar-actions"><button class="button secondary compact" id="refresh">Refresh</button></div></div>
       <div class="view-switch"><label for="inbox-view">Show</label><select id="inbox-view"><option value="active">Active requests</option><option value="trash">Trash</option></select></div>

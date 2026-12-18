@@ -1,3 +1,4 @@
+import { statuses as appointmentStatuses, createSchedule } from './schedule.mjs';
 import { normalizeVin, validVin, specFields } from '../vin-core.js';
 import { createPushService, validDeviceId, clientNotificationConfig } from './push.mjs';
 import { randomUUID } from 'node:crypto';
@@ -57,7 +58,8 @@ function validMedia(bytes, mime) {
 }
 
 // The adapter uses conditional writes, so rate limits and owner edits are safe across function instances.
-export function createApi({ store, invoices = null, routeMiles = drivingMiles, env = process.env, now = Date.now, lensReader = readGoogleVinPhoto, research = createVehicleResearch(), manualBrowser = createManualBrowser(), notifications = createPushService({store, env, now}) }) {
+export function createApi({ store, invoices = null, routeMiles = drivingMiles, scheduleRouting, env = process.env, now = Date.now, lensReader = readGoogleVinPhoto, research = createVehicleResearch(), manualBrowser = createManualBrowser(), notifications = createPushService({store, env, now}) }) {
+  const schedule = createSchedule(store, scheduleRouting);
   const invoiceStore = invoices || createInvoices({ store, now });
   async function throttle(key, limit, windowMs) {
     for (let attempt = 0; attempt < 6; attempt++) {
@@ -275,16 +277,39 @@ export function createApi({ store, invoices = null, routeMiles = drivingMiles, e
         catch(error){fail(400,error.message);}
         return json({enabled:true});
       }
+      if (route === '/schedule' && ['GET', 'PUT'].includes(request.method)) {
+        if (request.method === 'PUT') {
+          const body = await jsonBody(request, 16384);
+          if (!body || typeof body !== 'object') fail(400, 'Invalid schedule update.');
+          if (body.requestId && !idPattern.test(body.requestId)) fail(400, 'Invalid work order.');
+          const saved = await schedule.save(body, now);
+          if (saved.requestId) {
+            try { await notifications.checked?.(saved.requestId); }
+            catch { console.error('Unable to clear the work order reminder'); }
+          }
+          return json(saved);
+        }
+        const book = await schedule.read();
+        const linked = new Set(book.items.map(item => item.requestId));
+        const requests = [];
+        for (const key of (await store.keys('requests/')).sort().reverse()) {
+          if (linked.has(key.slice('requests/'.length))) continue;
+          const entry = await store.get(key);
+          if (entry && !entry.value.deletedAt && !['Completed', 'Cancelled'].includes(entry.value.status)) requests.push(publicRecord(entry.value));
+        }
+        return json({ ...book, requests, statuses: appointmentStatuses });
+      }
       if (route === '/requests' && request.method === 'GET') {
         const before = url.searchParams.get('before');
         if (before && !idPattern.test(before)) fail(400, 'Invalid page.');
         const trash = url.searchParams.get('view') === 'trash';
         const keys = (await store.keys('requests/')).sort().reverse().filter(key => !before || key < 'requests/' + before);
         const matches = [];
+        const scheduleItems = (await schedule.read()).items;
         for (const key of keys) {
           const entry = await store.get(key);
           if (entry && Boolean(entry.value.deletedAt) === trash) {
-            matches.push({ ...publicRecord(entry.value), revision:entry.etag });
+            matches.push({ ...publicRecord(schedule.project(entry.value, scheduleItems)), revision:entry.etag });
             if (matches.length === 51) break;
           }
         }
@@ -304,9 +329,10 @@ export function createApi({ store, invoices = null, routeMiles = drivingMiles, e
         if (before && !idPattern.test(before)) fail(400, 'Invalid page.');
         const keys = (await store.keys('requests/')).sort().reverse().filter(key => !before || key < 'requests/' + before);
         const matches = [];
+        const scheduleItems = (await schedule.read()).items;
         for (const key of keys) {
           const entry = await store.get(key);
-          if (entry?.value.vin === historyMatch[1] && !entry.value.deletedAt) { matches.push(entry.value); if (matches.length === 51) break; }
+          if (entry?.value.vin === historyMatch[1] && !entry.value.deletedAt) { matches.push(schedule.project(entry.value, scheduleItems)); if (matches.length === 51) break; }
         }
         return json({items:matches.slice(0,50),next:matches.length>50 ? matches[49].id : null});
       }
@@ -367,7 +393,7 @@ export function createApi({ store, invoices = null, routeMiles = drivingMiles, e
         headers.set('Content-Security-Policy', "default-src 'none'; sandbox");
         return new Response(data, { headers });
       }
-      if (!match[2] && !match[3] && request.method === 'GET') return json({ ...entry.value, revision: entry.etag });
+      if (!match[2] && !match[3] && request.method === 'GET') return json({ ...schedule.project(entry.value, (await schedule.read()).items), revision: entry.etag });
       if (!match[2] && !match[3] && request.method === 'PATCH') {
         const body = await jsonBody(request);
         if (!body || typeof body !== 'object') fail(400, 'Invalid update.');
@@ -378,9 +404,10 @@ export function createApi({ store, invoices = null, routeMiles = drivingMiles, e
         const record = { ...entry.value, status: body.status, notes, updatedAt: new Date(now()).toISOString() };
         if (body.status === 'Completed' && entry.value.status !== 'Completed') record.completedAt = record.updatedAt;
         if (!await store.put(key, record, entry.etag)) fail(409, 'This request changed. Reload it before saving.');
+        await schedule.syncLegacy(match[1], body.status, now);
         await notifications.checked?.(match[1]);
         const latest = await store.get(key);
-        return json({ ...latest.value, revision: latest.etag });
+        return json({ ...schedule.project(latest.value, (await schedule.read()).items), revision: latest.etag });
       }
       if ((!match[2] && !match[3] && request.method === 'DELETE') || (match[3] === 'restore' && request.method === 'POST')) {
         const body = await jsonBody(request,2048);
@@ -396,6 +423,7 @@ export function createApi({ store, invoices = null, routeMiles = drivingMiles, e
       }
       fail(405, 'Method not allowed.');
     } catch (error) {
+      if (error.scheduleStatus) return json({ error: error.message, code: error.code }, error.scheduleStatus);
       if (error instanceof HttpError) return json({ error: error.message }, error.status);
       // Do not log the request, credentials, GPS, customer fields, or upload contents.
       console.error('Owner inbox operation failed:', error?.name || 'Error');

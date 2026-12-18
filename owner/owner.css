@@ -8,3 +8,20 @@
 .owner-tabs{display:flex;gap:8px;margin-bottom:18px}
 
 .owner-app-actions{margin-left:auto;flex-shrink:0;align-self:flex-start}.owner-app-actions>button{display:flex;flex-direction:column;gap:5px}.update-badge{display:block;color:var(--mint,#47edbd);font-size:12px}.apk-releases{display:grid;gap:12px;margin-top:20px}.apk-release{padding:16px;border:1px solid #30463d;border-radius:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.apk-release h3{font-size:17px;margin:0}.apk-release p{margin:5px 0 0}.apk-release>.small{flex-basis:100%}#app-updates-dialog{max-width:640px}#app-updates-dialog .button{white-space:normal}#app-latest-status{color:var(--mint,#47edbd)}@media(max-width:650px){.masthead{flex-wrap:wrap;gap:14px}.masthead>div:not(.owner-app-actions){flex:1;min-width:150px}.owner-app-actions{flex-basis:100%;display:flex;justify-content:flex-end;margin-top:-4px}.apk-release{align-items:flex-start}.apk-release>.button{width:100%;text-align:center}}
+
+.schedule-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin:.65rem 0; }
+.schedule-grid, .schedule-dashboard { display:grid; gap:.5rem; margin:1rem 0; }
+.schedule-week, .schedule-month { grid-template-columns:repeat(7, minmax(0,1fr)); }
+.schedule-grid > section { border:1px solid #49645d; border-radius:.5rem; padding:.5rem; min-width:0; }
+.schedule-grid h3 { font-size:.95rem; margin:.2rem 0 .5rem; }
+.schedule-entry { margin:.4rem 0 .8rem; overflow-wrap:anywhere; }
+.schedule-entry button { white-space:normal; max-width:100%; }
+.schedule-entry p { margin:.3rem 0; }
+.schedule-dashboard { grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); }
+.schedule-form { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:.75rem; }
+.schedule-form > p, .schedule-form > .schedule-actions { grid-column:1 / -1; }
+.schedule-form input, .schedule-form select, .schedule-form textarea { width:100%; }
+@media (max-width:800px) {
+  .schedule-week { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .schedule-month { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
